@@ -10,13 +10,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install validators
         run: |
           sudo apt-get update
-          sudo apt-get install -y shellcheck
-          curl -fsSL "https://raw.githubusercontent.com/kubernetes-sigs/kustomize/kustomize/v5.6.0/hack/install_kustomize.sh" | bash -s -- 5.6.0 /usr/local/bin
+          sudo apt-get install -y shellcheck python3-yaml
+          if ! command -v kustomize >/dev/null 2>&1; then
+            curl -fsSL "https://raw.githubusercontent.com/kubernetes-sigs/kustomize/kustomize/v5.6.0/hack/install_kustomize.sh" | bash -s -- 5.6.0 "${HOME}/.local/bin"
+            echo "${HOME}/.local/bin" >> "${GITHUB_PATH}"
+          fi
+          kustomize version
 
       - name: Shell syntax and ShellCheck
         run: |
@@ -27,12 +31,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import pathlib, sys
-          try:
-              import yaml
-          except ImportError:
-              import subprocess
-              subprocess.check_call([sys.executable, "-m", "pip", "install", "pyyaml"])
-              import yaml
+          import yaml
 
           errors = []
           for path in sorted(pathlib.Path(".").rglob("*")):
