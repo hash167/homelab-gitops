@@ -1,0 +1,12 @@
+# Argo CD Helm values (expose UI on Tailscale NodePort only, no public ingress)
+server:
+  service:
+    type: NodePort
+    nodePortHttp: 30080
+    nodePortHttps: 30443
+  extraArgs:
+    - --insecure
+
+configs:
+  params:
+    server.insecure: true

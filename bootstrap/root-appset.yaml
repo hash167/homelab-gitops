@@ -1,0 +1,32 @@
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: homelab-root
+  namespace: argocd
+spec:
+  generators:
+    - git:
+        repoURL: https://github.com/hash167/homelab-gitops.git
+        revision: HEAD
+        directories:
+          - path: cluster/*
+          - path: apps/*
+  template:
+    metadata:
+      name: '{{path.basename}}'
+    spec:
+      project: default
+      source:
+        repoURL: https://github.com/hash167/homelab-gitops.git
+        targetRevision: HEAD
+        path: '{{path}}'
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: '{{path.basename}}'
+      syncPolicy:
+        syncOptions:
+          - CreateNamespace=true
+        # Start with manual sync; enable automated after verifying `argocd app diff`:
+        # automated:
+        #   prune: false
+        #   selfHeal: true

@@ -1,0 +1,39 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: fpl
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: agent-gateway
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: movie-api
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: baby-tracker
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: agentic
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: temporal
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: otel-collector
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: cloudflared
