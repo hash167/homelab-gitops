@@ -1,4 +1,7 @@
-# Update `version` below to upgrade k3s across all 3 nodes via GitOps
+# Pin `version` on both Plans to upgrade k3s. The live cluster is currently
+# v1.36.3+k3s1; keep this value until you intentionally roll forward.
+# Server nodes upgrade first; the agent Plan waits on k3s-server via prepare.
+---
 apiVersion: upgrade.cattle.io/v1
 kind: Plan
 metadata:
@@ -7,6 +10,7 @@ metadata:
 spec:
   concurrency: 1
   cordon: true
+  version: v1.36.3+k3s1
   nodeSelector:
     matchExpressions:
       - key: node-role.kubernetes.io/control-plane
@@ -16,4 +20,28 @@ spec:
   serviceAccountName: system-upgrade
   upgrade:
     image: rancher/k3s-upgrade
-  channel: https://update.k3s.io/v1-release/channels/stable
+---
+apiVersion: upgrade.cattle.io/v1
+kind: Plan
+metadata:
+  name: k3s-agent
+  namespace: system-upgrade
+spec:
+  concurrency: 1
+  cordon: true
+  version: v1.36.3+k3s1
+  # Workers: randomnumber02 and randomnumber03 (no control-plane role).
+  nodeSelector:
+    matchExpressions:
+      - key: node-role.kubernetes.io/control-plane
+        operator: DoesNotExist
+  serviceAccountName: system-upgrade
+  prepare:
+    image: rancher/k3s-upgrade
+    args:
+      - prepare
+      - k3s-server
+  drain:
+    force: true
+  upgrade:
+    image: rancher/k3s-upgrade

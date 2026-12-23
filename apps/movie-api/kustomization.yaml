@@ -1,7 +1,18 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
+namespace: movie-api
 resources: []
-# Add movie-api manifests here (keep argocd.argoproj.io/sync-options: Prune=false on Postgres/MinIO StatefulSets & PVCs)
+# Add movie-api, movie-extract-worker, movie-frontend, postgres, and minio
+# manifests here. cloudflared is managed separately from cluster/cloudflared.
+# Keep argocd.argoproj.io/sync-options: Prune=false on Postgres/MinIO
+# StatefulSets and PVCs so a prune sync cannot delete persistent data.
+# Image convention: ghcr.io/hash167/<app>:<git-sha>
+# Private GHCR packages: create imagePullSecret ghcr-pull-secret in this
+# namespace out of band (never commit the token) and reference it from Pods.
 images:
   - name: ghcr.io/hash167/movie-api
+    newTag: latest
+  - name: ghcr.io/hash167/movie-extract-worker
+    newTag: latest
+  - name: ghcr.io/hash167/movie-frontend
     newTag: latest

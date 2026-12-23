@@ -1,0 +1,59 @@
+name: Validate GitOps manifests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Install validators
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y shellcheck
+          curl -fsSL "https://raw.githubusercontent.com/kubernetes-sigs/kustomize/kustomize/v5.6.0/hack/install_kustomize.sh" | bash -s -- 5.6.0 /usr/local/bin
+
+      - name: Shell syntax and ShellCheck
+        run: |
+          bash -n bootstrap/bootstrap.sh
+          shellcheck bootstrap/bootstrap.sh
+
+      - name: YAML syntax
+        run: |
+          python3 - <<'PY'
+          import pathlib, sys
+          try:
+              import yaml
+          except ImportError:
+              import subprocess
+              subprocess.check_call([sys.executable, "-m", "pip", "install", "pyyaml"])
+              import yaml
+
+          errors = []
+          for path in sorted(pathlib.Path(".").rglob("*")):
+              if path.suffix not in {".yaml", ".yml"}:
+                  continue
+              if ".git" in path.parts:
+                  continue
+              try:
+                  list(yaml.safe_load_all(path.read_text()))
+              except Exception as exc:
+                  errors.append(f"{path}: {exc}")
+          if errors:
+              print("\n".join(errors))
+              sys.exit(1)
+          print("YAML syntax OK")
+          PY
+
+      - name: Kustomize build
+        run: |
+          set -euo pipefail
+          for dir in cluster/namespaces cluster/otel-collector cluster/temporal cluster/cloudflared cluster/system-upgrade-controller apps/fpl apps/agent-gateway apps/movie-api apps/baby-tracker apps/agentic; do
+            echo "==> kustomize build ${dir}"
+            kustomize build "${dir}" >/dev/null
+          done
