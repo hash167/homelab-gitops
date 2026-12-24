@@ -20,7 +20,11 @@ jobs:
             curl -fsSL "https://raw.githubusercontent.com/kubernetes-sigs/kustomize/kustomize/v5.6.0/hack/install_kustomize.sh" | bash -s -- 5.6.0 "${HOME}/.local/bin"
             echo "${HOME}/.local/bin" >> "${GITHUB_PATH}"
           fi
+          if ! command -v helm >/dev/null 2>&1; then
+            curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+          fi
           kustomize version
+          helm version
 
       - name: Shell syntax and ShellCheck
         run: |
@@ -52,7 +56,16 @@ jobs:
       - name: Kustomize build
         run: |
           set -euo pipefail
-          for dir in cluster/namespaces cluster/otel-collector cluster/temporal cluster/cloudflared cluster/system-upgrade-controller apps/fpl apps/agent-gateway apps/movie-api apps/baby-tracker apps/agentic; do
+          for dir in cluster/namespaces cluster/otel-collector cluster/temporal cluster/cloudflared cluster/system-upgrade-controller cluster/external-secrets apps/fpl apps/agent-gateway apps/movie-api apps/baby-tracker apps/agentic; do
             echo "==> kustomize build ${dir}"
             kustomize build "${dir}" >/dev/null
           done
+
+      - name: Helm template
+        run: |
+          set -euo pipefail
+          helm repo add argo https://argoproj.github.io/argo-helm --force-update
+          helm repo add external-secrets https://charts.external-secrets.io --force-update
+          helm repo update
+          helm template argocd argo/argo-cd --version 10.20.13 --namespace argocd --values bootstrap/argocd-values.yaml >/dev/null
+          helm template external-secrets external-secrets/external-secrets --version 3.0.0 --namespace external-secrets --set installCRDs=true >/dev/null

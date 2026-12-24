@@ -34,8 +34,8 @@
         name: ssh
         state: restarted
 
-- name: Configure randomnumber03 host-specific services
-  hosts: randomnumber03
+- name: Configure backup-host services
+  hosts: k3s_backup
   become: true
   tasks:
     - name: Ensure backup directory exists

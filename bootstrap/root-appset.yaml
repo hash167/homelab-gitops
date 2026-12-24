@@ -3,6 +3,7 @@
 #   otel-collector              -> agent-gateway
 #   cloudflared                 -> movie-api
 #   system-upgrade-controller   -> system-upgrade
+#   external-secrets            -> external-secrets (ClusterSecretStore is cluster-scoped)
 #   namespaces                  -> cluster-scoped (destination namespace is unused)
 # apps/* directory names match their namespaces.
 #
@@ -40,6 +41,10 @@ spec:
           - name: cloudflared
             path: cluster/cloudflared
             namespace: movie-api
+            createNamespace: "true"
+          - name: external-secrets
+            path: cluster/external-secrets
+            namespace: external-secrets
             createNamespace: "true"
   template:
     metadata:

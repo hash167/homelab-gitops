@@ -4,8 +4,9 @@ namespace: fpl
 resources: []
 # Add fpl-web manifests here.
 # Image convention: ghcr.io/hash167/fpl:<git-sha>
-# Private GHCR packages: create imagePullSecret ghcr-pull-secret in this
-# namespace out of band (never commit the token) and reference it from Pods.
+# Private GHCR packages: sync ghcr-pull-secret with the ExternalSecret example
+# in docs/external-secrets-examples.yaml (never commit the token) and
+# reference it from Pods.
 images:
   - name: ghcr.io/hash167/fpl
     newTag: latest

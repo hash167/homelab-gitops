@@ -1,5 +1,7 @@
 # Live cluster namespaces. otel-collector runs in agent-gateway; cloudflared
 # runs in movie-api. system-upgrade holds the k3s upgrade controller and Plans.
+# external-secrets holds External Secrets Operator and the out-of-band
+# aws-sm-credentials Secret.
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -36,3 +38,8 @@ metadata:
   name: system-upgrade
   labels:
     pod-security.kubernetes.io/enforce: privileged
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: external-secrets

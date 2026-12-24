@@ -7,8 +7,9 @@ resources: []
 # rolled forward. Keep argocd.argoproj.io/sync-options: Prune=false on the
 # Postgres StatefulSet and PVC so a prune sync cannot delete persistent data.
 # Image convention: ghcr.io/hash167/baby-tracker:<git-sha>
-# Private GHCR packages: create imagePullSecret ghcr-pull-secret in this
-# namespace out of band (never commit the token) and reference it from Pods.
+# Private GHCR packages: sync ghcr-pull-secret with the ExternalSecret example
+# in docs/external-secrets-examples.yaml (never commit the token) and
+# reference it from Pods.
 images:
   - name: ghcr.io/hash167/baby-tracker
     newTag: poc-a7008c2

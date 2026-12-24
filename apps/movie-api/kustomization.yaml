@@ -7,8 +7,9 @@ resources: []
 # Keep argocd.argoproj.io/sync-options: Prune=false on Postgres/MinIO
 # StatefulSets and PVCs so a prune sync cannot delete persistent data.
 # Image convention: ghcr.io/hash167/<app>:<git-sha>
-# Private GHCR packages: create imagePullSecret ghcr-pull-secret in this
-# namespace out of band (never commit the token) and reference it from Pods.
+# Private GHCR packages: sync ghcr-pull-secret with the ExternalSecret example
+# in docs/external-secrets-examples.yaml (never commit the token) and
+# reference it from Pods.
 images:
   - name: ghcr.io/hash167/movie-api
     newTag: latest

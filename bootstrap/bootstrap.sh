@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Idempotent Phase 1 bootstrap for Argo CD on randomnumber01.
-# Secrets controller install is optional until a secrets approach is chosen.
+# Idempotent Phase 1 bootstrap for Argo CD and External Secrets Operator
+# on randomnumber01. ESO is installed with Helm first so CRDs exist before
+# the ClusterSecretStore Application is applied.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -11,13 +12,9 @@ ARGOCD_CHART_VERSION="${ARGOCD_CHART_VERSION:-10.20.13}"
 ARGOCD_VALUES="${SCRIPT_DIR}/argocd-values.yaml"
 ROOT_APPSET="${SCRIPT_DIR}/root-appset.yaml"
 
-# Secrets controller is intentionally optional. This public repo must not
-# hard-require Bitnami Sealed Secrets (or any other controller) until that
-# decision is made. Enable with:
-#   ENABLE_SEALED_SECRETS=true ./bootstrap/bootstrap.sh
-ENABLE_SEALED_SECRETS="${ENABLE_SEALED_SECRETS:-false}"
-SEALED_SECRETS_NAMESPACE="${SEALED_SECRETS_NAMESPACE:-kube-system}"
-SEALED_SECRETS_RELEASE="${SEALED_SECRETS_RELEASE:-sealed-secrets}"
+ESO_NAMESPACE="${ESO_NAMESPACE:-external-secrets}"
+ESO_RELEASE="${ESO_RELEASE:-external-secrets}"
+ESO_CHART_VERSION="${ESO_CHART_VERSION:-3.0.0}"
 
 require_cmd() {
   if ! command -v "$1" >/dev/null 2>&1; then
@@ -46,9 +43,7 @@ fi
 
 echo "==> Adding Helm repos..."
 helm repo add argo https://argoproj.github.io/argo-helm --force-update
-if [[ "${ENABLE_SEALED_SECRETS}" == "true" ]]; then
-  helm repo add sealed-secrets https://bitnami-labs.github.io/sealed-secrets --force-update
-fi
+helm repo add external-secrets https://charts.external-secrets.io --force-update
 helm repo update
 
 echo "==> Installing Argo CD ${ARGOCD_CHART_VERSION} in namespace ${ARGOCD_NAMESPACE}..."
@@ -65,18 +60,20 @@ kubectl wait --for=condition=Established \
   crd/applicationsets.argoproj.io \
   --timeout=120s
 
-if [[ "${ENABLE_SEALED_SECRETS}" == "true" ]]; then
-  echo "==> Installing Bitnami Sealed Secrets in namespace ${SEALED_SECRETS_NAMESPACE}..."
-  helm upgrade --install "${SEALED_SECRETS_RELEASE}" sealed-secrets/sealed-secrets \
-    --namespace "${SEALED_SECRETS_NAMESPACE}" \
-    --set fullnameOverride=sealed-secrets-controller \
-    --wait \
-    --timeout 5m
-else
-  echo "==> Skipping secrets controller install (ENABLE_SEALED_SECRETS=${ENABLE_SEALED_SECRETS})."
-  echo "    TODO: choose a secrets approach before storing credentials in Git."
-  echo "    Optional: ENABLE_SEALED_SECRETS=true $0"
-fi
+echo "==> Installing External Secrets Operator ${ESO_CHART_VERSION} in namespace ${ESO_NAMESPACE}..."
+helm upgrade --install "${ESO_RELEASE}" external-secrets/external-secrets \
+  --namespace "${ESO_NAMESPACE}" \
+  --create-namespace \
+  --version "${ESO_CHART_VERSION}" \
+  --set installCRDs=true \
+  --wait \
+  --timeout 10m
+
+echo "==> Waiting for External Secrets CRDs..."
+kubectl wait --for=condition=Established \
+  crd/clustersecretstores.external-secrets.io \
+  crd/externalsecrets.external-secrets.io \
+  --timeout=120s
 
 echo "==> Applying root ApplicationSets..."
 kubectl apply -f "${ROOT_APPSET}"
@@ -95,9 +92,10 @@ else
   echo "Initial admin secret not found (password may already have been rotated)."
 fi
 echo ""
+echo "Create the out-of-band AWS credentials Secret before syncing cluster/external-secrets:"
+echo "  kubectl create secret generic aws-sm-credentials -n ${ESO_NAMESPACE} \\"
+echo "    --from-literal=access-key-id=\"\${AWS_ACCESS_KEY_ID}\" \\"
+echo "    --from-literal=secret-access-key=\"\${AWS_SECRET_ACCESS_KEY}\""
+echo "Do not commit AWS keys, GHCR tokens, or other credentials to this public repository."
+echo ""
 echo "Next: inspect each Application with 'argocd app diff <name>' before enabling automated sync."
-if [[ "${ENABLE_SEALED_SECRETS}" == "true" ]]; then
-  echo ""
-  echo "Back up the Sealed Secrets sealing key to randomnumber03:/var/backups/homelab/k3s-state."
-  echo "Do not commit the key to this public repository."
-fi

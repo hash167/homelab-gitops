@@ -1,10 +1,10 @@
 # homelab-gitops
 
-GitOps repository for the 3-node k3s homelab (`randomnumber01`–`randomnumber03`) using **Argo CD** and **Ansible**.
+GitOps repository for the 3-node k3s homelab (`randomnumber01`–`randomnumber03`) using **Argo CD**, **External Secrets Operator**, and **Ansible**.
 
-This repository is **public**. Do not commit secrets, tokens, private keys, kubeconfigs, or GHCR pull credentials.
+This repository is **public**. Do not commit secrets, tokens, private keys, kubeconfigs, AWS account IDs, personal IPs, or GHCR pull credentials.
 
-Secrets management is still undecided. Bootstrap does **not** install a secrets controller unless you opt in.
+Secrets are stored in **AWS Secrets Manager** and synced into the cluster by External Secrets Operator (ESO). The AWS access keys stay in an out-of-band Kubernetes Secret.
 
 ## Cluster layout
 
@@ -18,6 +18,7 @@ Secrets management is still undecided. Bootstrap does **not** install a secrets 
 | --- | --- | --- |
 | `cluster/namespaces` | cluster-scoped | Creates live namespaces |
 | `cluster/system-upgrade-controller` | `system-upgrade` | Pinned controller + k3s server/agent Plans |
+| `cluster/external-secrets` | `external-secrets` | `ClusterSecretStore` `aws-secrets-manager` |
 | `cluster/otel-collector` | `agent-gateway` | Collector runs with agent-gateway |
 | `cluster/temporal` | `temporal` | `temporal-dev` |
 | `cluster/cloudflared` | `movie-api` | Traefik Ingress for movie-api |
@@ -30,36 +31,59 @@ Secrets management is still undecided. Bootstrap does **not** install a secrets 
 ## Structure
 
 - `bootstrap/` — Argo CD Helm values, root ApplicationSets, and `bootstrap.sh`
-- `cluster/` — Cluster-wide infrastructure
+- `cluster/` — Cluster-wide infrastructure, including ESO `ClusterSecretStore`
 - `apps/` — Kustomize scaffolds per app
 - `ansible/` — Host/OS configuration (packages, Tailscale, Ollama, backup directory)
 - `docs/ghcr-gitops-workflow.yml` — Example app-repo workflow that builds `linux/amd64`, pushes GHCR, and updates image tags here
+- `docs/external-secrets-examples.yaml` — Example `ExternalSecret` manifests for grouped JSON keys and `ghcr-pull-secret`
 
 ## Phase 1: Bootstrap (run on `randomnumber01`)
 
-1. Install Argo CD (secrets controller skipped by default):
+1. Install Argo CD and External Secrets Operator:
 
    ```bash
    ./bootstrap/bootstrap.sh
    ```
 
-   Optional, only after you choose Bitnami Sealed Secrets:
+   `bootstrap.sh` installs ESO with Helm into `external-secrets` (`installCRDs=true`, chart `3.0.0`) before applying the root ApplicationSets. That avoids a CRD race with `ClusterSecretStore`.
 
-   ```bash
-   ENABLE_SEALED_SECRETS=true ./bootstrap/bootstrap.sh
+2. Create a read-only IAM user (or equivalent) whose policy is limited to homelab secrets. Replace `<ACCOUNT_ID>` locally; do not commit the account ID:
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [
+       {
+         "Effect": "Allow",
+         "Action": [
+           "secretsmanager:GetSecretValue",
+           "secretsmanager:DescribeSecret"
+         ],
+         "Resource": "arn:aws:secretsmanager:us-west-2:<ACCOUNT_ID>:secret:homelab/*"
+       }
+     ]
+   }
    ```
 
-   TODO: decide secrets management before storing credentials in Git. Other options (SOPS, External Secrets, sealed secrets, or out-of-band Secrets) can replace the optional step above.
+   `region: us-west-2` in `cluster/external-secrets/cluster-secret-store.yaml` is the default and can be changed there if the secrets live in another region. Update the IAM resource ARN to match.
 
-2. If you enabled Sealed Secrets, back up the sealing key to `randomnumber03:/var/backups/homelab/k3s-state`. Do not commit the key.
+3. Create the out-of-band credentials Secret. Export the keys in your shell first; do not put them in Git:
 
-3. Access the Argo CD UI via Tailscale NodePort (`http://randomnumber01:30080`) or:
+   ```bash
+   kubectl create secret generic aws-sm-credentials -n external-secrets \
+     --from-literal=access-key-id="${AWS_ACCESS_KEY_ID}" \
+     --from-literal=secret-access-key="${AWS_SECRET_ACCESS_KEY}"
+   ```
+
+4. Store related app credentials as JSON properties in one Secrets Manager secret such as `homelab/apps`. ESO `property:` extraction then pulls individual keys. AWS Secrets Manager bills per secret, so grouping keys keeps cost around $0.40–$0.80/month instead of paying per key. See `docs/external-secrets-examples.yaml`.
+
+5. Access the Argo CD UI via Tailscale NodePort (`http://randomnumber01:30080`) or:
 
    ```bash
    kubectl port-forward svc/argocd-server -n argocd 8080:80
    ```
 
-4. Review each Application with `argocd app diff <name>` before enabling automated sync. `baby-tracker` and `movie-api` set `Prune=false` so StatefulSets/PVCs are not deleted. When you add those manifests, also annotate the StatefulSets and PVCs:
+6. Review each Application with `argocd app diff <name>` before enabling automated sync. Sync `external-secrets` after `aws-sm-credentials` exists. `baby-tracker` and `movie-api` set `Prune=false` so StatefulSets/PVCs are not deleted. When you add those manifests, also annotate the StatefulSets and PVCs:
 
    ```yaml
    metadata:
@@ -67,7 +91,7 @@ Secrets management is still undecided. Bootstrap does **not** install a secrets 
        argocd.argoproj.io/sync-options: Prune=false
    ```
 
-5. Leave ConfigMap `scorecard-html` out of Git. The `agentic` Application ignores that object so the daily out-of-band refresh is not overwritten or pruned.
+7. Leave ConfigMap `scorecard-html` out of Git. The `agentic` Application ignores that object so the daily out-of-band refresh is not overwritten or pruned.
 
 ## GHCR images
 
@@ -79,14 +103,7 @@ App images use `ghcr.io/hash167/<app>:<git-sha>`. Current scaffolds:
 - `ghcr.io/hash167/baby-tracker` (currently `poc-a7008c2`)
 - `ghcr.io/hash167/scorecard`
 
-If a GHCR package is private, create a pull secret in each namespace that runs the image. Do this on the cluster; do not commit the token:
-
-```bash
-kubectl -n <namespace> create secret docker-registry ghcr-pull-secret \
-  --docker-server=ghcr.io \
-  --docker-username=<github-user> \
-  --docker-password="${GHCR_PULL_TOKEN}"
-```
+If a GHCR package is private, put `ghcr-username` and `ghcr-token` in the grouped `homelab/apps` secret and apply the `ghcr-pull-secret` `ExternalSecret` from `docs/external-secrets-examples.yaml` in each namespace that pulls the image. ESO templates a `kubernetes.io/dockerconfigjson` Secret named `ghcr-pull-secret`. Do not commit the token.
 
 Reference it from Pod specs:
 
@@ -109,9 +126,11 @@ Both Plans are pinned to `v1.36.3+k3s1`. Change `version` in `k3s-plan.yaml` to 
 
 ## Ansible (Host Layer)
 
-Run from your control machine over Tailscale:
+Copy the example inventory and fill in real Tailscale hostnames and SSH users locally:
 
 ```bash
 cd ansible
-ansible-playbook -i inventory.ini playbook.yml
+cp inventory.example.ini inventory.local.ini
+# edit inventory.local.ini; it is gitignored
+ansible-playbook playbook.yml
 ```

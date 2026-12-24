@@ -1,0 +1,2 @@
+# Local Ansible inventory may contain real hostnames, users, or Tailscale IPs.
+ansible/inventory.local.ini

@@ -7,8 +7,9 @@ resources: []
 # the agentic Application ignores that object so Argo CD will not overwrite
 # or prune it.
 # Image convention: ghcr.io/hash167/scorecard:<git-sha>
-# Private GHCR packages: create imagePullSecret ghcr-pull-secret in this
-# namespace out of band (never commit the token) and reference it from Pods.
+# Private GHCR packages: sync ghcr-pull-secret with the ExternalSecret example
+# in docs/external-secrets-examples.yaml (never commit the token) and
+# reference it from Pods.
 images:
   - name: ghcr.io/hash167/scorecard
     newTag: latest
