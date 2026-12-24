@@ -1,7 +1,14 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
+namespace: agentic
 resources: []
-# Add agentic manifests here (manage Deployment in Git; leave daily scorecard-html ConfigMap outside Argo CD)
+# Add the scorecard Deployment (NodePort 30802, no Ingress) here.
+# Do NOT add ConfigMap scorecard-html and do not label it for Argo CD tracking.
+# It is refreshed daily out-of-band; untracked objects are left alone.
+# Image convention: ghcr.io/hash167/scorecard:<git-sha>
+# Private GHCR packages: sync ghcr-pull-secret with the ExternalSecret example
+# in docs/external-secrets-examples.yaml (never commit the token) and
+# reference it from Pods.
 images:
-  - name: ghcr.io/hash167/agentic
+  - name: ghcr.io/hash167/scorecard
     newTag: latest

@@ -1,12 +1,86 @@
-# Argo CD Helm values (expose UI on Tailscale NodePort only, no public ingress)
+# Argo CD Helm values for the 3-node k3s homelab.
+# UI is NodePort-only (no public Ingress). NodePort binds on every node
+# interface, so restrict 30080/30443 to Tailscale with the host firewall.
+# With server.insecure=true, both NodePorts serve plain HTTP.
+# Chart convention (argo-cd Helm chart >= 6): set insecure mode with
+# configs.params.server.insecure. Do not also pass server.extraArgs --insecure;
+# the chart uses configs.params to choose Service ports.
+#
+# Pin the chart in bootstrap.sh (ARGOCD_CHART_VERSION). configs.params keys
+# other than create/annotations were removed from chart defaults in v9, but
+# overrides still work the same way.
+
 server:
   service:
     type: NodePort
     nodePortHttp: 30080
     nodePortHttps: 30443
-  extraArgs:
-    - --insecure
+  ingress:
+    enabled: false
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 250m
+      memory: 256Mi
 
 configs:
   params:
+    create: true
+    # Serve HTTP on the NodePort; TLS is terminated by the client/Tailscale path.
     server.insecure: true
+
+controller:
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+repoServer:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+applicationSet:
+  resources:
+    requests:
+      cpu: 25m
+      memory: 64Mi
+    limits:
+      cpu: 200m
+      memory: 128Mi
+
+redis:
+  resources:
+    requests:
+      cpu: 25m
+      memory: 64Mi
+    limits:
+      cpu: 200m
+      memory: 128Mi
+
+dex:
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      cpu: 100m
+      memory: 128Mi
+
+notifications:
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      cpu: 100m
+      memory: 128Mi

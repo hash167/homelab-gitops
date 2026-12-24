@@ -1,32 +1,124 @@
+# Root ApplicationSets for the homelab.
+# Directory names under cluster/ do not always match destination namespaces:
+#   otel-collector              -> agent-gateway
+#   cloudflared                 -> movie-api
+#   system-upgrade-controller   -> system-upgrade
+#   external-secrets            -> external-secrets (ClusterSecretStore is cluster-scoped)
+#   namespaces                  -> cluster-scoped (destination namespace is unused)
+# apps/* directory names match their namespaces.
+#
+# Sync is manual by default. After `argocd app diff <app>` looks clean, enable
+# automated sync per Application. Keep automated.prune false until then.
+# Protect StatefulSets/PVCs with the resource annotation
+# argocd.argoproj.io/sync-options: Prune=false rather than an Application-wide
+# Prune=false sync option. Leave ConfigMap scorecard-html out of Git so Argo CD
+# never tracks, overwrites, or prunes it.
+---
 apiVersion: argoproj.io/v1alpha1
 kind: ApplicationSet
 metadata:
-  name: homelab-root
+  name: homelab-cluster
   namespace: argocd
 spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
   generators:
-    - git:
-        repoURL: https://github.com/hash167/homelab-gitops.git
-        revision: HEAD
-        directories:
-          - path: cluster/*
-          - path: apps/*
+    - list:
+        elements:
+          - name: namespaces
+            path: cluster/namespaces
+            namespace: kube-system
+            createNamespace: "false"
+          - name: system-upgrade-controller
+            path: cluster/system-upgrade-controller
+            namespace: system-upgrade
+            createNamespace: "true"
+          - name: otel-collector
+            path: cluster/otel-collector
+            namespace: agent-gateway
+            createNamespace: "true"
+          - name: temporal
+            path: cluster/temporal
+            namespace: temporal
+            createNamespace: "true"
+          - name: cloudflared
+            path: cluster/cloudflared
+            namespace: movie-api
+            createNamespace: "true"
+          - name: external-secrets
+            path: cluster/external-secrets
+            namespace: external-secrets
+            createNamespace: "true"
   template:
     metadata:
-      name: '{{path.basename}}'
+      name: '{{.name}}'
+      labels:
+        app.kubernetes.io/part-of: homelab
+        homelab.hash167.dev/tier: cluster
     spec:
       project: default
       source:
         repoURL: https://github.com/hash167/homelab-gitops.git
         targetRevision: HEAD
-        path: '{{path}}'
+        path: '{{.path}}'
       destination:
         server: https://kubernetes.default.svc
-        namespace: '{{path.basename}}'
+        namespace: '{{.namespace}}'
+      syncPolicy:
+        syncOptions:
+          - CreateNamespace={{.createNamespace}}
+          - ServerSideApply=true
+        # Manual sync until verified with `argocd app diff <name>`:
+        # automated:
+        #   prune: false
+        #   selfHeal: true
+---
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: homelab-apps
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - list:
+        elements:
+          - name: fpl
+            path: apps/fpl
+            namespace: fpl
+          - name: agent-gateway
+            path: apps/agent-gateway
+            namespace: agent-gateway
+          - name: movie-api
+            path: apps/movie-api
+            namespace: movie-api
+          - name: baby-tracker
+            path: apps/baby-tracker
+            namespace: baby-tracker
+          - name: agentic
+            path: apps/agentic
+            namespace: agentic
+  template:
+    metadata:
+      name: '{{.name}}'
+      labels:
+        app.kubernetes.io/part-of: homelab
+        homelab.hash167.dev/tier: app
+    spec:
+      project: default
+      source:
+        repoURL: https://github.com/hash167/homelab-gitops.git
+        targetRevision: HEAD
+        path: '{{.path}}'
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: '{{.namespace}}'
       syncPolicy:
         syncOptions:
           - CreateNamespace=true
-        # Start with manual sync; enable automated after verifying `argocd app diff`:
+          - ServerSideApply=true
+        # Manual sync until verified with `argocd app diff <name>`:
         # automated:
         #   prune: false
         #   selfHeal: true
