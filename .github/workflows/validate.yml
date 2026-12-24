@@ -56,10 +56,11 @@ jobs:
       - name: Kustomize build
         run: |
           set -euo pipefail
-          for dir in cluster/namespaces cluster/otel-collector cluster/temporal cluster/cloudflared cluster/system-upgrade-controller cluster/external-secrets apps/fpl apps/agent-gateway apps/movie-api apps/baby-tracker apps/agentic; do
+          while IFS= read -r file; do
+            dir="$(dirname "${file}")"
             echo "==> kustomize build ${dir}"
             kustomize build "${dir}" >/dev/null
-          done
+          done < <(find cluster apps -name kustomization.yaml | sort)
 
       - name: Helm template
         run: |

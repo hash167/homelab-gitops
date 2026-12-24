@@ -5,3 +5,15 @@ resources:
   - https://github.com/rancher/system-upgrade-controller/releases/download/v0.21.1/crd.yaml
   - https://github.com/rancher/system-upgrade-controller/releases/download/v0.21.1/system-upgrade-controller.yaml
   - k3s-plan.yaml
+# Namespace/system-upgrade is owned by cluster/namespaces so Argo CD Applications
+# do not share tracking annotations on the same cluster-scoped object.
+patches:
+  - target:
+      kind: Namespace
+      name: system-upgrade
+    patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: Namespace
+      metadata:
+        name: system-upgrade

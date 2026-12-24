@@ -1,5 +1,7 @@
 # Argo CD Helm values for the 3-node k3s homelab.
-# UI is NodePort-only on Tailscale (no public Ingress).
+# UI is NodePort-only (no public Ingress). NodePort binds on every node
+# interface, so restrict 30080/30443 to Tailscale with the host firewall.
+# With server.insecure=true, both NodePorts serve plain HTTP.
 # Chart convention (argo-cd Helm chart >= 6): set insecure mode with
 # configs.params.server.insecure. Do not also pass server.extraArgs --insecure;
 # the chart uses configs.params to choose Service ports.

@@ -3,9 +3,8 @@ kind: Kustomization
 namespace: agentic
 resources: []
 # Add the scorecard Deployment (NodePort 30802, no Ingress) here.
-# Do NOT add ConfigMap scorecard-html: it is refreshed daily out-of-band and
-# the agentic Application ignores that object so Argo CD will not overwrite
-# or prune it.
+# Do NOT add ConfigMap scorecard-html and do not label it for Argo CD tracking.
+# It is refreshed daily out-of-band; untracked objects are left alone.
 # Image convention: ghcr.io/hash167/scorecard:<git-sha>
 # Private GHCR packages: sync ghcr-pull-secret with the ExternalSecret example
 # in docs/external-secrets-examples.yaml (never commit the token) and

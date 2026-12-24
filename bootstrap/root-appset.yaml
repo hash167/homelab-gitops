@@ -8,8 +8,11 @@
 # apps/* directory names match their namespaces.
 #
 # Sync is manual by default. After `argocd app diff <app>` looks clean, enable
-# automated sync per Application. Keep prune disabled for baby-tracker and
-# movie-api so StatefulSets/PVCs are never auto-pruned.
+# automated sync per Application. Keep automated.prune false until then.
+# Protect StatefulSets/PVCs with the resource annotation
+# argocd.argoproj.io/sync-options: Prune=false rather than an Application-wide
+# Prune=false sync option. Leave ConfigMap scorecard-html out of Git so Argo CD
+# never tracks, overwrites, or prunes it.
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: ApplicationSet
@@ -84,31 +87,18 @@ spec:
           - name: fpl
             path: apps/fpl
             namespace: fpl
-            prune: "true"
-            ignoreScorecardHtml: "false"
           - name: agent-gateway
             path: apps/agent-gateway
             namespace: agent-gateway
-            prune: "true"
-            ignoreScorecardHtml: "false"
           - name: movie-api
             path: apps/movie-api
             namespace: movie-api
-            # Never auto-prune: Postgres/MinIO StatefulSets and PVCs live here.
-            prune: "false"
-            ignoreScorecardHtml: "false"
           - name: baby-tracker
             path: apps/baby-tracker
             namespace: baby-tracker
-            # Never auto-prune: Postgres StatefulSet and PVC live here.
-            prune: "false"
-            ignoreScorecardHtml: "false"
           - name: agentic
             path: apps/agentic
             namespace: agentic
-            prune: "true"
-            # scorecard-html is refreshed daily out-of-band; do not manage it.
-            ignoreScorecardHtml: "true"
   template:
     metadata:
       name: '{{.name}}'
@@ -128,24 +118,7 @@ spec:
         syncOptions:
           - CreateNamespace=true
           - ServerSideApply=true
-          - Prune={{.prune}}
-          - RespectIgnoreDifferences=true
         # Manual sync until verified with `argocd app diff <name>`:
         # automated:
         #   prune: false
         #   selfHeal: true
-  templatePatch: |
-    {{- if eq .ignoreScorecardHtml "true" }}
-    spec:
-      ignoreDifferences:
-        - group: ""
-          kind: ConfigMap
-          name: scorecard-html
-          jsonPointers:
-            - /data
-            - /binaryData
-    {{- else }}
-    metadata:
-      labels:
-        homelab.hash167.dev/ignore-scorecard-html: "false"
-    {{- end }}

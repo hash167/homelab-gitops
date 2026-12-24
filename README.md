@@ -83,7 +83,9 @@ Secrets are stored in **AWS Secrets Manager** and synced into the cluster by Ext
    kubectl port-forward svc/argocd-server -n argocd 8080:80
    ```
 
-6. Review each Application with `argocd app diff <name>` before enabling automated sync. Sync `external-secrets` after `aws-sm-credentials` exists. `baby-tracker` and `movie-api` set `Prune=false` so StatefulSets/PVCs are not deleted. When you add those manifests, also annotate the StatefulSets and PVCs:
+   NodePort `30080` listens on every node interface, not only Tailscale. Restrict it with the host firewall. Because Argo CD runs with `server.insecure: true`, NodePort `30443` also serves plain HTTP.
+
+6. Review each Application with `argocd app diff <name>` before enabling automated sync. Sync `external-secrets` after `aws-sm-credentials` exists. Keep `automated.prune` false until that review is done. When you add `baby-tracker` and `movie-api` manifests, annotate the StatefulSets and PVCs so a later prune sync cannot delete persistent data:
 
    ```yaml
    metadata:
@@ -91,7 +93,7 @@ Secrets are stored in **AWS Secrets Manager** and synced into the cluster by Ext
        argocd.argoproj.io/sync-options: Prune=false
    ```
 
-7. Leave ConfigMap `scorecard-html` out of Git. The `agentic` Application ignores that object so the daily out-of-band refresh is not overwritten or pruned.
+7. Leave ConfigMap `scorecard-html` out of Git and do not add Argo CD tracking labels to it. Untracked objects are not overwritten or pruned.
 
 ## GHCR images
 

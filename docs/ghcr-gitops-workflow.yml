@@ -3,18 +3,19 @@
 #
 # What it does:
 #   1. Builds a linux/amd64 image
-#   2. Pushes ghcr.io/hash167/<app>:<git-sha>
+#   2. Pushes ghcr.io/hash167/<image>:<git-sha>
 #   3. Updates the matching image tag in hash167/homelab-gitops
 #
 # Required app-repo secrets / vars (never commit these values):
 #   HOMELAB_GITOPS_TOKEN  - fine-grained PAT or GitHub App token with
 #                           contents:write on hash167/homelab-gitops
-#   APP_NAME              - optional; defaults to the repository name
+#   APP_NAME              - optional; defaults to the repository name.
+#                           Must resolve to an images[].name already present
+#                           in the target kustomization.yaml.
 #
 # GHCR packages: grant the app repo write access to the package. If the
-# package is private, create ghcr-pull-secret in the target namespace
-# out of band and reference it from Pod specs. Do not store pull tokens
-# in this public GitOps repository.
+# package is private, sync ghcr-pull-secret with External Secrets. Do not
+# store pull tokens in this public GitOps repository.
 ---
 name: Build GHCR image and update GitOps
 
@@ -25,6 +26,10 @@ on:
 permissions:
   contents: read
   packages: write
+
+concurrency:
+  group: ghcr-gitops-${{ github.repository }}
+  cancel-in-progress: false
 
 env:
   REGISTRY: ghcr.io
@@ -37,14 +42,32 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out app repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set image metadata
         id: meta
         run: |
+          set -euo pipefail
           app_name="${APP_NAME:-${GITHUB_REPOSITORY##*/}}"
-          image="${REGISTRY}/${IMAGE_OWNER}/${app_name}"
+          # Map repository aliases to the image name already declared in GitOps.
+          case "${app_name}" in
+            fpl|fpl-web) image_name="fpl"; dir="apps/fpl" ;;
+            agent-gateway) image_name="agent-gateway"; dir="apps/agent-gateway" ;;
+            orchestrator) image_name="orchestrator"; dir="apps/agent-gateway" ;;
+            movie-api) image_name="movie-api"; dir="apps/movie-api" ;;
+            movie-extract-worker) image_name="movie-extract-worker"; dir="apps/movie-api" ;;
+            movie-frontend) image_name="movie-frontend"; dir="apps/movie-api" ;;
+            baby-tracker) image_name="baby-tracker"; dir="apps/baby-tracker" ;;
+            agentic|scorecard) image_name="scorecard"; dir="apps/agentic" ;;
+            *)
+              echo "No GitOps image mapping for APP_NAME=${app_name}" >&2
+              exit 1
+              ;;
+          esac
+          image="${REGISTRY}/${IMAGE_OWNER}/${image_name}"
           echo "app_name=${app_name}" >> "${GITHUB_OUTPUT}"
+          echo "image_name=${image_name}" >> "${GITHUB_OUTPUT}"
+          echo "dir=${dir}" >> "${GITHUB_OUTPUT}"
           echo "image=${image}" >> "${GITHUB_OUTPUT}"
           echo "tag=${GITHUB_SHA}" >> "${GITHUB_OUTPUT}"
         env:
@@ -69,7 +92,7 @@ jobs:
           tags: ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.tag }}
 
       - name: Check out homelab-gitops
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: ${{ env.GITOPS_REPO }}
           ref: ${{ env.GITOPS_BRANCH }}
@@ -86,32 +109,31 @@ jobs:
         env:
           APP_NAME: ${{ steps.meta.outputs.app_name }}
           IMAGE: ${{ steps.meta.outputs.image }}
+          DIR: ${{ steps.meta.outputs.dir }}
           TAG: ${{ steps.meta.outputs.tag }}
         run: |
           set -euo pipefail
-          # Map app repo names to the kustomize directory that owns the image.
-          case "${APP_NAME}" in
-            fpl|fpl-web) dir="apps/fpl" ;;
-            agent-gateway|orchestrator) dir="apps/agent-gateway" ;;
-            movie-api|movie-extract-worker|movie-frontend) dir="apps/movie-api" ;;
-            baby-tracker) dir="apps/baby-tracker" ;;
-            agentic|scorecard) dir="apps/agentic" ;;
-            *)
-              echo "No GitOps kustomize directory mapping for APP_NAME=${APP_NAME}" >&2
-              exit 1
-              ;;
-          esac
-
-          cd "${dir}"
+          cd "${DIR}"
+          # IMAGE must match images[].name so kustomize updates newTag
+          # instead of appending a second image entry.
           kustomize edit set image "${IMAGE}:${TAG}"
 
           cd ../..
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add "${dir}/kustomization.yaml"
+          git add "${DIR}/kustomization.yaml"
           if git diff --cached --quiet; then
             echo "Image tag already up to date."
             exit 0
           fi
           git commit -m "Update ${APP_NAME} image to ${TAG}"
-          git push origin "HEAD:${GITOPS_BRANCH}"
+
+          for attempt in 1 2 3 4 5; do
+            git pull --rebase origin "${GITOPS_BRANCH}"
+            if git push origin "HEAD:${GITOPS_BRANCH}"; then
+              exit 0
+            fi
+            sleep $((attempt * 2))
+          done
+          echo "Failed to push GitOps image update after retries" >&2
+          exit 1
